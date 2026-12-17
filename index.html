@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard de ingresos del colegio</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="config.js"></script>
+<style>
+  :root {
+    --fondo: #f4f5f7;
+    --panel: #ffffff;
+    --texto: #1a1a1a;
+    --suave: #5f6670;
+    --borde: #dde1e6;
+    --acento: #4E6E81;
+    --negativo: #9a3b2e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Calibri, Carlito, Arial, Helvetica, sans-serif;
+    background: var(--fondo);
+    color: var(--texto);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  header, main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  header { padding-bottom: 0; }
+  h1 { font-size: 24px; margin: 0 0 4px; color: #000; }
+  h2 { font-size: 17px; margin: 0 0 12px; color: #000; }
+  .sub { color: var(--suave); margin: 0; }
+  .acciones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 6px; }
+  button, .boton {
+    font: inherit; cursor: pointer; border: 1px solid var(--borde); background: var(--panel);
+    color: var(--texto); padding: 8px 14px; border-radius: 4px;
+  }
+  .boton.principal, button.principal { background: var(--acento); border-color: var(--acento); color: #fff; }
+  button:hover, .boton:hover { filter: brightness(0.96); }
+  .nota { color: var(--suave); font-size: 13px; }
+  .mensaje { padding: 10px 12px; border-radius: 4px; margin: 10px 0; border: 1px solid var(--borde); background: var(--panel); }
+  .mensaje.error { border-color: #d9b2ab; background: #fbf1ef; color: var(--negativo); }
+  .oculto { display: none !important; }
+
+  .panel { background: var(--panel); border: 1px solid var(--borde); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
+  .filtros { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 10px; align-items: end; }
+  .filtros label { display: block; font-size: 13px; color: var(--suave); margin-bottom: 3px; }
+  select, input[type="search"] {
+    font: inherit; width: 100%; padding: 7px 8px; border: 1px solid var(--borde); border-radius: 4px; background: #fff;
+  }
+
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--panel); border: 1px solid var(--borde); border-radius: 6px; padding: 12px 14px; }
+  .kpi .etq { font-size: 13px; color: var(--suave); }
+  .kpi .val { font-size: 20px; font-weight: bold; margin-top: 2px; white-space: nowrap; }
+  .kpi .det { font-size: 12px; color: var(--suave); }
+
+  .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .dos .panel { margin-bottom: 0; }
+  .fila-dos { margin-bottom: 16px; }
+  .graf { position: relative; height: 340px; }
+  .graf.chico { height: 300px; }
+
+  .tabla-scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--borde); text-align: left; white-space: nowrap; }
+  th { font-weight: bold; background: #f7f8fa; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tfoot td { font-weight: bold; border-top: 2px solid #c5cad1; }
+  .tabla-mes td:first-child, .tabla-mes th:first-child { position: sticky; left: 0; background: inherit; }
+  .tabla-mes tbody tr { background: #fff; }
+  .tabla-mes tfoot tr, .tabla-mes thead tr { background: #f7f8fa; }
+  .neg { color: var(--negativo); }
+
+  .ranking-cab { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+  .ranking-cab h2 { margin: 0; }
+  .ranking-cab input { max-width: 320px; }
+  #tablaRanking tbody tr { cursor: pointer; }
+  #tablaRanking tbody tr:hover { background: #eef2f5; }
+  .mas { margin-top: 10px; }
+
+  /* Detalle del cliente */
+  .fondo-modal { position: fixed; inset: 0; background: rgba(20, 24, 28, .45); display: flex; align-items: flex-start; justify-content: center; padding: 30px 12px; z-index: 10; overflow-y: auto; }
+  .modal { background: #fff; border-radius: 6px; max-width: 1000px; width: 100%; padding: 18px; }
+  .modal-cab { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+  .modal-cab h2 { margin: 0; }
+  td.concepto { white-space: normal; min-width: 220px; }
+
+  @media (max-width: 900px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .kpis .kpi:first-child { grid-column: span 2; }
+    .filtros { grid-template-columns: 1fr 1fr; }
+    .filtros .limpiar { grid-column: span 2; }
+    .dos { grid-template-columns: 1fr; }
+    .dos .panel { margin-bottom: 16px; }
+    .fila-dos { margin-bottom: 0; }
+    .graf { height: 300px; }
+  }
+  @media (max-width: 480px) {
+    header, main { padding: 12px; }
+    h1 { font-size: 21px; }
+    .kpi .val { font-size: 18px; }
+    .panel { padding: 12px; }
+    th, td { padding: 5px 6px; font-size: 13px; }
+    #tablaRanking .ocultar-cel { display: none; }
+    #tablaRanking td:nth-child(2) { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dashboard de ingresos</h1>
+  <p class="sub" id="subtitulo">Sube el Excel "Registro de Ventas" exportado de SieWeb Tesorería.</p>
+  <div class="acciones">
+    <label class="boton principal" for="archivo">Cargar archivo</label>
+    <input type="file" id="archivo" accept=".xlsx,.xls" class="oculto">
+    <button type="button" id="btnEjemplo">Ver con datos de ejemplo</button>
+    <span class="nota">El archivo se procesa solo en tu navegador; ningún dato se envía a ningún lado.</span>
+  </div>
+  <div id="mensaje" class="mensaje oculto"></div>
+</header>
+
+<main id="dashboard" class="oculto">
+  <section class="panel">
+    <div class="filtros">
+      <div><label for="fMes">Mes</label><select id="fMes"></select></div>
+      <div><label for="fCategoria">Categoría</label><select id="fCategoria"></select></div>
+      <div><label for="fCanal">Canal de pago</label><select id="fCanal"></select></div>
+      <div><label for="fForma">Forma de pago</label><select id="fForma"></select></div>
+      <div class="limpiar"><button type="button" id="btnLimpiar">Quitar filtros</button></div>
+    </div>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi"><div class="etq">Ingreso neto</div><div class="val" id="kNeto"></div><div class="det">Ventas menos notas de crédito</div></div>
+    <div class="kpi"><div class="etq">Comprobantes</div><div class="val" id="kComp"></div><div class="det" id="kCompDet"></div></div>
+    <div class="kpi"><div class="etq">Clientes</div><div class="val" id="kCli"></div><div class="det">Clientes distintos</div></div>
+    <div class="kpi"><div class="etq">Notas de crédito</div><div class="val" id="kNC"></div><div class="det" id="kNCDet"></div></div>
+    <div class="kpi"><div class="etq">Cobro promedio</div><div class="val" id="kProm"></div><div class="det">Por boleta o factura</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Ingresos mes a mes, por categoría</h2>
+    <div class="graf"><canvas id="gMes"></canvas></div>
+  </section>
+
+  <div class="dos fila-dos">
+    <section class="panel">
+      <h2>Ingresos por categoría</h2>
+      <div class="graf chico"><canvas id="gCategoria"></canvas></div>
+    </section>
+    <section class="panel">
+      <h2>Ingresos por canal de pago</h2>
+      <div class="graf chico"><canvas id="gCanal"></canvas></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>Detalle por mes y categoría</h2>
+    <div class="tabla-scroll"><table class="tabla-mes" id="tablaMes"></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="ranking-cab">
+      <h2>Ranking de clientes</h2>
+      <input type="search" id="buscar" placeholder="Buscar por nombre o código...">
+    </div>
+    <p class="nota" style="margin-top:0">Haz clic en un cliente para ver sus comprobantes.</p>
+    <div class="tabla-scroll"><table id="tablaRanking"></table></div>
+    <button type="button" id="btnMas" class="mas oculto">Ver más</button>
+  </section>
+
+  <p class="nota" id="resumenLectura"></p>
+</main>
+
+<div id="modal" class="fondo-modal oculto">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitulo">
+    <div class="modal-cab">
+      <div><h2 id="modalTitulo"></h2><div class="nota" id="modalSub"></div></div>
+      <button type="button" id="btnCerrar">Cerrar</button>
+    </div>
+    <div class="tabla-scroll"><table id="tablaDetalle"></table></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const CFG = window.CONFIG || {};
+  const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
+
+  // ---------- Utilidades ----------
+  const $ = (id) => document.getElementById(id);
+  const norm = (s) => String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase().replace(/\s+/g, " ").trim();
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtNum = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtEnt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+  function soles(n) {
+    n = Math.round((n || 0) * 100) / 100;
+    return (n < 0 ? "-S/ " : "S/ ") + fmtNum.format(Math.abs(n));
+  }
+  const r2 = (n) => Math.round(n * 100) / 100;
+
+  function mostrarMensaje(texto, esError) {
+    const m = $("mensaje");
+    m.textContent = texto;
+    m.className = "mensaje" + (esError ? " error" : "");
+  }
+  function ocultarMensaje() { $("mensaje").className = "mensaje oculto"; }
+
+  // Fecha -> {y, m, d}. Acepta número de Excel, objeto Date o texto dd/mm/aaaa.
+  function leerFecha(v) {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") {
+      if (v < 20000 || v > 80000) return null;
+      const p = XLSX.SSF.parse_date_code(v);
+      return p ? { y: p.y, m: p.m, d: p.d } : null;
+    }
+    if (v instanceof Date && !isNaN(v)) return { y: v.getFullYear(), m: v.getMonth() + 1, d: v.getDate() };
+    const s = String(v).trim();
+    let k = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+    if (k) {
+      let y = +k[3]; if (y < 100) y += 2000;
+      const m = +k[2], d = +k[1];
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return { y, m, d };
+    }
+    k = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (k) return { y: +k[1], m: +k[2], d: +k[3] };
+    return null;
+  }
+  const textoFecha = (f) => f ? String(f.d).padStart(2, "0") + "/" + String(f.m).padStart(2, "0") + "/" + f.y : "";
+  const claveFecha = (f) => f ? f.y * 10000 + f.m * 100 + f.d : 0;
+
+  function leerNumero(v) {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") return v;
+    let s = String(v).trim();
+    let neg = false;
+    if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+    s = s.replace(/S\/\.?/gi, "").replace(/\s/g, "").replace(/,/g, "");
+    const n = parseFloat(s);
+    if (isNaN(n)) return null;
+    return neg ? -Math.abs(n) : n;
+  }
+
+  // "PENSIÓN Mar 2026,PENSIÓN Abr 2026" -> "PENSIÓN"
+  const RE_MES = /\s+(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SET|SEP|OCT|NOV|DIC)[A-ZÁÉÍÓÚ]*\.?\s*(DE\s+|DEL\s+)?\d{2,4}\s*$/i;
+  function categoriaDe(concepto) {
+    let c = String(concepto || "").split(",")[0].trim();
+    c = c.replace(RE_MES, "").replace(/\s+\d{4}\s*$/, "").replace(/\s+/g, " ").trim().toUpperCase();
+    if (!c) c = "SIN CONCEPTO";
+    const ren = CFG.renombrarCategorias || {};
+    for (const k in ren) if (norm(k) === norm(c)) return ren[k];
+    return c;
+  }
+
+  function nombreCanal(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return CFG.sinCanal || "Sin canal";
+    const map = CFG.canales || {};
+    for (const k in map) if (norm(k) === norm(s)) return map[k];
+    return s;
+  }
+
+  const claveMes = (f) => f.y + "-" + String(f.m).padStart(2, "0");
+  const nombreMes = (k) => { const [y, m] = k.split("-"); return MESES[+m - 1] + " " + y; };
+
+  // ---------- Lectura del Excel de SieWeb ----------
+  function procesarLibro(wb) {
+    const COL = CFG.columnas || {};
+    let ws = null, filas = null, h = -1;
+    // Busca la hoja y la fila donde está el título "FECHA EMISIÓN"
+    for (const nombre of wb.SheetNames) {
+      const f = XLSX.utils.sheet_to_json(wb.Sheets[nombre], { header: 1, raw: true, defval: null, blankrows: true });
+      for (let i = 0; i < Math.min(f.length, 60); i++) {
+        if ((f[i] || []).some((c) => norm(c) === norm(COL.fechaEmision))) { h = i; break; }
+      }
+      if (h >= 0) { ws = wb.Sheets[nombre]; filas = f; break; }
+    }
+    if (h < 0) throw new Error('No se encontró la columna "' + COL.fechaEmision + '". ¿Es el Registro de Ventas de SieWeb?');
+
+    const cab = filas[h] || [];
+    const sub = filas[h + 1] || [];
+    const col = {};
+    for (const clave in COL) {
+      const idx = cab.findIndex((c) => norm(c) === norm(COL[clave]));
+      col[clave] = idx;
+    }
+    const faltan = ["fechaEmision", "cliente", "concepto"].filter((k) => col[k] < 0);
+    if (col.importeTotal < 0 && col.importeInafecto < 0) faltan.push("importeTotal");
+    if (faltan.length) throw new Error("Faltan columnas en el archivo: " + faltan.map((k) => COL[k]).join(", "));
+
+    // Columnas que abarcan varias celdas: se ubican por los subtítulos de la fila siguiente.
+    const siguienteTitulo = (desde) => {
+      for (let j = desde + 1; j < Math.max(cab.length, sub.length) + 1; j++) if (cab[j] != null && cab[j] !== "") return j;
+      return Math.max(cab.length, sub.length);
+    };
+    function subcol(inicio, titulo, defecto) {
+      if (inicio < 0) return -1;
+      const fin = siguienteTitulo(inicio);
+      for (let j = inicio; j < fin; j++) if (norm(sub[j]) === norm(titulo)) return j;
+      return defecto;
+    }
+    const cSerie = subcol(col.comprobante, "SERIE", col.comprobante);
+    const cNumero = subcol(col.comprobante, "NUMERO", col.comprobante >= 0 ? col.comprobante + 1 : -1);
+    const cRefFecha = subcol(col.referencia, "FECHA", col.referencia);
+    const cRefTD = subcol(col.referencia, "T/D", col.referencia >= 0 ? col.referencia + 1 : -1);
+    const cRefSerie = subcol(col.referencia, "SERIE", col.referencia >= 0 ? col.referencia + 2 : -1);
+    const cRefNum = subcol(col.referencia, "NUMERO", col.referencia >= 0 ? col.referencia + 3 : -1);
+
+    // Datos del encabezado (nombre del colegio y período)
+    let colegio = "", periodo = "";
+    for (let i = 0; i < h; i++) {
+      for (const c of filas[i] || []) {
+        if (c == null || c === "") continue;
+        const t = String(c).trim();
+        if (!colegio) colegio = t;
+        if (/^DEL\s.+\sAL\s/i.test(t)) periodo = t;
+      }
+    }
+
+    const val = (fila, j) => (j >= 0 ? fila[j] : null);
+    const txt = (fila, j) => { const v = val(fila, j); return v == null ? "" : String(v).trim(); };
+    const registros = [];
+    let omitidas = 0;
+    for (let i = h + 1; i < filas.length; i++) {
+      const fila = filas[i] || [];
+      const fe = leerFecha(val(fila, col.fechaEmision));
+      if (!fe) { if (fila.some((c) => c != null && c !== "")) omitidas++; continue; }
+
+      let tipo = txt(fila, col.tipoDoc);
+      if (/^\d$/.test(tipo)) tipo = "0" + tipo;
+      const fp = leerFecha(val(fila, col.fechaPago));
+      let monto = leerNumero(val(fila, col.importeTotal));
+      if (monto == null) {
+        monto = (leerNumero(val(fila, col.baseImponible)) || 0) + (leerNumero(val(fila, col.importeInafecto)) || 0) +
+                (leerNumero(val(fila, col.igv)) || 0);
+      }
+      const esNC = tipo === String(CFG.tipoNotaCredito || "07");
+      if (esNC && CFG.notaCreditoSiempreNegativa && monto > 0) monto = -monto;
+      const fechaMes = (CFG.mesSegun === "emision") ? fe : (fp || fe);
+      const forma = txt(fila, col.formaPago);
+      const cliente = txt(fila, col.cliente) || "(Sin nombre)";
+      const concepto = txt(fila, col.concepto);
+      const refSerie = txt(fila, cRefSerie);
+
+      registros.push({
+        fe, fp, mes: claveMes(fechaMes),
+        tipo, esNC,
+        tipoNombre: (CFG.tiposDoc || {})[tipo] || tipo,
+        serie: txt(fila, cSerie), numero: txt(fila, cNumero),
+        codigo: txt(fila, col.codigo),
+        cliente,
+        forma: forma || CFG.sinFormaPago || "Sin forma de pago",
+        canal: nombreCanal(txt(fila, col.canalPago)),
+        concepto,
+        categoria: categoriaDe(concepto),
+        monto: r2(monto),
+        ref: refSerie ? (txt(fila, cRefTD) + " " + refSerie + "-" + txt(fila, cRefNum) +
+             (leerFecha(val(fila, cRefFecha)) ? " (" + textoFecha(leerFecha(val(fila, cRefFecha))) + ")" : "")) : ""
+      });
+    }
+    if (!registros.length) throw new Error("El archivo no tiene filas de comprobantes con fecha de emisión.");
+    return { registros, colegio, periodo, omitidas };
+  }
+
+  // ---------- Estado ----------
+  let DATOS = [];
+  let INFO = {};
+  let colorCategoria = {};
+  const graficos = {};
+  let clientesMostrados = CFG.clientesPorPagina || 50;
+
+  function cargarDatos(resultado, nombreArchivo) {
+    DATOS = resultado.registros;
+    INFO = resultado;
+    INFO.archivo = nombreArchivo;
+
+    // Colores fijos por categoría (de mayor a menor ingreso)
+    const tot = sumarPor(DATOS, (r) => r.categoria);
+    const cols = CFG.colores && CFG.colores.length ? CFG.colores : ["#4E6E81"];
+    colorCategoria = {};
+    ordenarDesc(tot).forEach(([c], i) => { colorCategoria[c] = cols[i % cols.length]; });
+
+    llenarFiltros();
+    const partes = [INFO.colegio, INFO.periodo, nombreArchivo].filter(Boolean);
+    $("subtitulo").textContent = partes.join(" · ");
+    $("resumenLectura").textContent = "Se leyeron " + fmtEnt.format(DATOS.length) + " comprobantes. Se ignoraron " +
+      fmtEnt.format(INFO.omitidas) + " filas de títulos, series y totales.";
+    ocultarMensaje();
+    $("dashboard").classList.remove("oculto");
+    actualizar();
+  }
+
+  function sumarPor(lista, fn) {
+    const m = new Map();
+    for (const r of lista) { const k = fn(r); m.set(k, (m.get(k) || 0) + r.monto); }
+    return m;
+  }
+  const ordenarDesc = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]);
+
+  function opciones(sel, valores, etiquetaFn) {
+    const actual = sel.value;
+    sel.innerHTML = '<option value="">Todos</option>' +
+      valores.map((v) => '<option value="' + esc(v) + '">' + esc(etiquetaFn ? etiquetaFn(v) : v) + "</option>").join("");
+    if (valores.includes(actual)) sel.value = actual;
+  }
+
+  function llenarFiltros() {
+    const unicos = (fn) => [...new Set(DATOS.map(fn))];
+    opciones($("fMes"), unicos((r) => r.mes).sort(), nombreMes);
+    opciones($("fCategoria"), ordenarDesc(sumarPor(DATOS, (r) => r.categoria)).map((e) => e[0]));
+    opciones($("fCanal"), unicos((r) => r.canal).sort((a, b) => a.localeCompare(b, "es")));
+    opciones($("fForma"), unicos((r) => r.forma).sort((a, b) => a.localeCompare(b, "es")));
+  }
+
+  function filtrados() {
+    const m = $("fMes").value, c = $("fCategoria").value, ca = $("fCanal").value, f = $("fForma").value;
+    return DATOS.filter((r) => (!m || r.mes === m) && (!c || r.categoria === c) &&
+      (!ca || r.canal === ca) && (!f || r.forma === f));
+  }
+
+  // ---------- Dibujo ----------
+  function actualizar() {
+    const lista = filtrados();
+    clientesMostrados = CFG.clientesPorPagina || 50;
+    indicadores(lista);
+    graficoMes(lista);
+    graficoBarras("gCategoria", ordenarDesc(sumarPor(lista, (r) => r.categoria)), true);
+    graficoBarras("gCanal", ordenarDesc(sumarPor(lista, (r) => r.canal)), false);
+    tablaMes(lista);
+    ranking();
+  }
+
+  function indicadores(lista) {
+    const neto = lista.reduce((s, r) => s + r.monto, 0);
+    const ventas = lista.filter((r) => !r.esNC);
+    const nc = lista.filter((r) => r.esNC);
+    const totVentas = ventas.reduce((s, r) => s + r.monto, 0);
+    const totNC = nc.reduce((s, r) => s + r.monto, 0);
+    $("kNeto").textContent = soles(neto);
+    $("kComp").textContent = fmtEnt.format(lista.length);
+    $("kCompDet").textContent = fmtEnt.format(ventas.length) + " ventas y " + fmtEnt.format(nc.length) + " notas de crédito";
+    $("kCli").textContent = fmtEnt.format(new Set(lista.map((r) => r.cliente)).size);
+    $("kNC").textContent = soles(totNC);
+    $("kNC").classList.toggle("neg", totNC < 0);
+    $("kNCDet").textContent = fmtEnt.format(nc.length) + (nc.length === 1 ? " nota" : " notas");
+    $("kProm").textContent = soles(ventas.length ? totVentas / ventas.length : 0);
+  }
+
+  const ejeSoles = { ticks: { callback: (v) => soles(v) }, grid: { color: "#eceef1" } };
+  const tooltipSoles = (ctx) => (ctx.dataset.label ? ctx.dataset.label + ": " : "") + soles(ctx.parsed[ctx.chart.options.indexAxis === "y" ? "x" : "y"]);
+
+  function crearGrafico(id, config) {
+    if (graficos[id]) graficos[id].destroy();
+    graficos[id] = new Chart($(id), config);
+  }
+
+  function graficoMes(lista) {
+    const meses = [...new Set(lista.map((r) => r.mes))].sort();
+    const cats = ordenarDesc(sumarPor(lista, (r) => r.categoria)).map((e) => e[0]);
+    const tabla = {};
+    for (const r of lista) {
+      const k = r.categoria + "|" + r.mes;
+      tabla[k] = (tabla[k] || 0) + r.monto;
+    }
+    crearGrafico("gMes", {
+      type: "bar",
+      data: {
+        labels: meses.map(nombreMes),
+        datasets: cats.map((c) => ({
+          label: c, backgroundColor: colorCategoria[c] || "#999",
+          data: meses.map((m) => r2(tabla[c + "|" + m] || 0))
+        }))
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ...ejeSoles } },
+        plugins: {
+          legend: { position: "bottom", labels: { boxWidth: 12 } },
+          tooltip: {
+            callbacks: {
+              label: tooltipSoles,
+              footer: (items) => "Total del mes: " + soles(items.length ?
+                items[0].chart.data.datasets.reduce((s, d) => s + (d.data[items[0].dataIndex] || 0), 0) : 0)
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // Parte un texto largo en varias líneas (para etiquetas de gráficos)
+  function partirTexto(t, max) {
+    const lineas = []; let actual = "";
+    for (const p of String(t).split(" ")) {
+      if (actual && (actual + " " + p).length > max) { lineas.push(actual); actual = p; }
+      else actual = actual ? actual + " " + p : p;
+    }
+    if (actual) lineas.push(actual);
+    return lineas.length > 1 ? lineas : lineas[0];
+  }
+
+  function graficoBarras(id, entradas, colorPorCategoria) {
+    crearGrafico(id, {
+      type: "bar",
+      data: {
+        labels: entradas.map((e) => e[0]),
+        datasets: [{
+          data: entradas.map((e) => r2(e[1])),
+          backgroundColor: entradas.map((e) => colorPorCategoria ? (colorCategoria[e[0]] || "#999") : "#4E6E81")
+        }]
+      },
+      options: {
+        indexAxis: "y", responsive: true, maintainAspectRatio: false, animation: false,
+        scales: {
+          x: { ...ejeSoles, ticks: { callback: (v) => soles(v), maxTicksLimit: window.innerWidth < 600 ? 2 : 3, maxRotation: 0 } },
+          y: { grid: { display: false }, ticks: { callback: function (v) { return partirTexto(this.getLabelForValue(v), 16); } } }
+        },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: tooltipSoles } } }
+      }
+    });
+  }
+
+  function tablaMes(lista) {
+    const meses = [...new Set(lista.map((r) => r.mes))].sort();
+    const cats = ordenarDesc(sumarPor(lista, (r) => r.categoria)).map((e) => e[0]);
+    const t = {}, porMes = {}, porCat = {};
+    let total = 0;
+    for (const r of lista) {
+      t[r.mes + "|" + r.categoria] = (t[r.mes + "|" + r.categoria] || 0) + r.monto;
+      porMes[r.mes] = (porMes[r.mes] || 0) + r.monto;
+      porCat[r.categoria] = (porCat[r.categoria] || 0) + r.monto;
+      total += r.monto;
+    }
+    const celda = (v) => '<td class="num' + (v < 0 ? " neg" : "") + '">' + (v ? soles(v) : "—") + "</td>";
+    let html = "<thead><tr><th>Mes</th>" + cats.map((c) => '<th class="num">' + esc(c) + "</th>").join("") +
+      '<th class="num">Total</th></tr></thead><tbody>';
+    for (const m of meses) {
+      html += "<tr><td>" + nombreMes(m) + "</td>" + cats.map((c) => celda(t[m + "|" + c] || 0)).join("") +
+        celda(porMes[m]) + "</tr>";
+    }
+    html += "</tbody><tfoot><tr><td>Total</td>" + cats.map((c) => celda(porCat[c])).join("") + celda(total) + "</tr></tfoot>";
+    $("tablaMes").innerHTML = html;
+  }
+
+  function datosClientes() {
+    const m = new Map();
+    for (const r of filtrados()) {
+      let c = m.get(r.cliente);
+      if (!c) { c = { cliente: r.cliente, codigos: new Set(), total: 0, n: 0, ultimo: null }; m.set(r.cliente, c); }
+      if (r.codigo) c.codigos.add(r.codigo);
+      c.total += r.monto; c.n++;
+      const f = r.fp || r.fe;
+      if (!c.ultimo || claveFecha(f) > claveFecha(c.ultimo)) c.ultimo = f;
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total);
+  }
+
+  function ranking() {
+    const q = norm($("buscar").value);
+    const todos = datosClientes();
+    todos.forEach((c, i) => { c.pos = i + 1; });
+    const lista = q ? todos.filter((c) => norm(c.cliente).includes(q) || [...c.codigos].some((k) => norm(k).includes(q))) : todos;
+    const visibles = lista.slice(0, clientesMostrados);
+    let html = '<thead><tr><th class="num">#</th><th>Cliente</th><th class="ocultar-cel">Código</th><th class="num">Comprobantes</th>' +
+      '<th class="ocultar-cel">Último pago</th><th class="num">Total</th></tr></thead><tbody>';
+    if (!visibles.length) html += '<tr><td colspan="6" class="nota">No hay clientes que coincidan.</td></tr>';
+    for (const c of visibles) {
+      html += '<tr data-cliente="' + esc(c.cliente) + '" tabindex="0"><td class="num">' + c.pos + "</td><td>" + esc(c.cliente) +
+        '</td><td class="ocultar-cel">' + esc([...c.codigos].join(", ")) + '</td><td class="num">' + c.n + '</td><td class="ocultar-cel">' + textoFecha(c.ultimo) +
+        '</td><td class="num' + (c.total < 0 ? " neg" : "") + '">' + soles(c.total) + "</td></tr>";
+    }
+    html += "</tbody>";
+    $("tablaRanking").innerHTML = html;
+    const resto = lista.length - visibles.length;
+    $("btnMas").classList.toggle("oculto", resto <= 0);
+    $("btnMas").textContent = "Ver más (" + fmtEnt.format(resto) + " restantes)";
+  }
+
+  function abrirDetalle(cliente) {
+    const filas = filtrados().filter((r) => r.cliente === cliente)
+      .sort((a, b) => claveFecha(a.fe) - claveFecha(b.fe));
+    const total = filas.reduce((s, r) => s + r.monto, 0);
+    const codigos = [...new Set(filas.map((r) => r.codigo).filter(Boolean))];
+    $("modalTitulo").textContent = cliente;
+    const hayFiltro = $("fMes").value || $("fCategoria").value || $("fCanal").value || $("fForma").value;
+    $("modalSub").textContent = (codigos.length ? "Código: " + codigos.join(", ") + " · " : "") +
+      filas.length + " comprobantes · Total " + soles(total) + (hayFiltro ? " · con los filtros aplicados" : "");
+    let html = "<thead><tr><th>F. emisión</th><th>F. pago</th><th>Tipo</th><th>Comprobante</th><th>Concepto</th>" +
+      '<th>Forma de pago</th><th>Canal</th><th class="num">Importe</th></tr></thead><tbody>';
+    for (const r of filas) {
+      html += "<tr><td>" + textoFecha(r.fe) + "</td><td>" + textoFecha(r.fp) + "</td><td>" + esc(r.tipoNombre) + "</td><td>" +
+        esc(r.serie + "-" + r.numero) + '</td><td class="concepto">' + esc(r.concepto) +
+        (r.ref ? '<div class="nota">Referencia: ' + esc(r.ref) + "</div>" : "") + "</td><td>" + esc(r.forma) +
+        "</td><td>" + esc(r.canal) + '</td><td class="num' + (r.monto < 0 ? " neg" : "") + '">' + soles(r.monto) + "</td></tr>";
+    }
+    html += '</tbody><tfoot><tr><td colspan="7">Total</td><td class="num">' + soles(total) + "</td></tr></tfoot>";
+    $("tablaDetalle").innerHTML = html;
+    $("modal").classList.remove("oculto");
+    $("btnCerrar").focus();
+  }
+  const cerrarDetalle = () => $("modal").classList.add("oculto");
+
+  // ---------- Carga de archivos ----------
+  function librerias() {
+    if (typeof XLSX === "undefined" || typeof Chart === "undefined") {
+      mostrarMensaje("No se pudieron cargar las herramientas de lectura y gráficos. Revisa tu conexión a internet y recarga la página.", true);
+      return false;
+    }
+    return true;
+  }
+
+  function leerBuffer(buffer, nombre) {
+    try {
+      const wb = XLSX.read(buffer, { type: "array" });
+      cargarDatos(procesarLibro(wb), nombre);
+    } catch (e) {
+      console.error(e);
+      mostrarMensaje("No se pudo leer el archivo: " + e.message, true);
+    }
+  }
+
+  $("archivo").addEventListener("change", (ev) => {
+    const f = ev.target.files[0];
+    if (!f || !librerias()) return;
+    mostrarMensaje("Leyendo " + f.name + "...");
+    const lector = new FileReader();
+    lector.onload = () => leerBuffer(new Uint8Array(lector.result), f.name);
+    lector.onerror = () => mostrarMensaje("No se pudo abrir el archivo.", true);
+    lector.readAsArrayBuffer(f);
+    ev.target.value = "";
+  });
+
+  $("btnEjemplo").addEventListener("click", async () => {
+    if (!librerias()) return;
+    mostrarMensaje("Cargando datos de ejemplo...");
+    try {
+      const resp = await fetch("ejemplo/registro-ventas-ejemplo.xlsx");
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      leerBuffer(new Uint8Array(await resp.arrayBuffer()), "Datos de ejemplo (ficticios)");
+    } catch (e) {
+      mostrarMensaje("No se pudo abrir el archivo de ejemplo. Si abriste la página directamente desde tu computadora, " +
+        "usa \"Cargar archivo\" y elige ejemplo/registro-ventas-ejemplo.xlsx, o ábrela desde GitHub Pages.", true);
+    }
+  });
+
+  ["fMes", "fCategoria", "fCanal", "fForma"].forEach((id) => $(id).addEventListener("change", actualizar));
+  $("btnLimpiar").addEventListener("click", () => {
+    ["fMes", "fCategoria", "fCanal", "fForma"].forEach((id) => { $(id).value = ""; });
+    actualizar();
+  });
+  $("buscar").addEventListener("input", () => { clientesMostrados = CFG.clientesPorPagina || 50; ranking(); });
+  $("btnMas").addEventListener("click", () => { clientesMostrados += CFG.clientesPorPagina || 50; ranking(); });
+  $("tablaRanking").addEventListener("click", (ev) => {
+    const tr = ev.target.closest("tr[data-cliente]");
+    if (tr) abrirDetalle(tr.getAttribute("data-cliente"));
+  });
+  $("tablaRanking").addEventListener("keydown", (ev) => {
+    const tr = ev.target.closest("tr[data-cliente]");
+    if (tr && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); abrirDetalle(tr.getAttribute("data-cliente")); }
+  });
+  $("btnCerrar").addEventListener("click", cerrarDetalle);
+  $("modal").addEventListener("click", (ev) => { if (ev.target === $("modal")) cerrarDetalle(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") cerrarDetalle(); });
+
+  // Para pruebas automáticas
+  window.__dashboard = { procesarLibro, categoriaDe, leerFecha, datos: () => DATOS, filtrados };
+})();
+</script>
+</body>
+</html>
